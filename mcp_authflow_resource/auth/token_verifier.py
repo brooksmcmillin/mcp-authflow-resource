@@ -73,8 +73,9 @@ class IntrospectionTokenVerifier(TokenVerifier):
     resource-validation failures, transport errors, and non-200 responses are
     never cached. By default verification failures return ``None``. Set
     ``raise_on_unavailable=True`` to raise ``IntrospectionUnavailable`` for
-    failed requests or unusable responses so the caller can return HTTP 503.
-    Inactive tokens and resource mismatches still return ``None``.
+    rejected endpoints, failed requests, or unusable responses so the caller
+    can return HTTP 503. Inactive tokens and resource mismatches still return
+    ``None``.
     """
 
     def __init__(
@@ -238,6 +239,8 @@ class IntrospectionTokenVerifier(TokenVerifier):
     async def verify_token(self, token: str) -> AccessToken | None:
         """Verify token via introspection endpoint."""
         if not self._introspection_endpoint_is_safe:
+            if self._raise_on_unavailable:
+                raise IntrospectionUnavailable("Introspection endpoint rejected")
             return None
 
         cache_key = self._cache_key(token) if self._cache_enabled else None

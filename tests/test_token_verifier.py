@@ -11,6 +11,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
+import mcp_authflow_resource
+from mcp_authflow_resource import auth
 from mcp_authflow_resource.auth import IntrospectionUnavailable
 from mcp_authflow_resource.auth import token_verifier as token_verifier_module
 from mcp_authflow_resource.auth.token_verifier import IntrospectionTokenVerifier
@@ -102,6 +104,16 @@ class TestSSRFGuard:
             result = await verifier.verify_token("some-token")
 
         assert result is None
+        mock_client_cls.assert_not_called()
+
+    async def test_rejected_endpoint_is_unavailable_when_opted_in(self) -> None:
+        verifier = IntrospectionTokenVerifier(
+            "ftp://auth.example.com/introspect", SERVER_URL, raise_on_unavailable=True
+        )
+
+        with patch("httpx.AsyncClient") as mock_client_cls, pytest.raises(IntrospectionUnavailable):
+            await verifier.verify_token("token")
+
         mock_client_cls.assert_not_called()
 
     async def test_external_http_url_returns_none(self) -> None:
@@ -248,6 +260,7 @@ class TestPooledHttpClient:
         httpx.Response(503),
         httpx.Response(401),
         httpx.Response(200, content=b"invalid"),
+        httpx.Response(200, json={}),
         httpx.Response(200, json={"active": "false"}),
     ],
 )
@@ -262,7 +275,42 @@ async def test_unavailable_is_opt_in_and_not_cached(
         with pytest.raises(IntrospectionUnavailable):
             await verifier.verify_token("token")
         assert await verifier.verify_token("token") is not None
+    assert post.await_count == 2
     assert "private details" not in caplog.text
+
+
+async def test_invalid_json_returns_none_by_default() -> None:
+    verifier = IntrospectionTokenVerifier(INTROSPECTION_URL, SERVER_URL)
+    post = AsyncMock(return_value=httpx.Response(200, content=b"invalid"))
+    with patch.object(verifier, "_get_client", return_value=MagicMock(post=post)):
+        assert await verifier.verify_token("token") is None
+
+
+def test_introspection_unavailable_public_exports() -> None:
+    assert mcp_authflow_resource.IntrospectionUnavailable is auth.IntrospectionUnavailable
+    assert "IntrospectionUnavailable" in mcp_authflow_resource.__all__
+    assert "IntrospectionUnavailable" in auth.__all__
+
+
+async def test_outage_does_not_serve_expired_cached_result() -> None:
+    verifier = IntrospectionTokenVerifier(
+        INTROSPECTION_URL, SERVER_URL, raise_on_unavailable=True, introspection_cache_ttl=60
+    )
+    active = httpx.Response(200, json=_ACTIVE_TOKEN_DATA)
+    post = AsyncMock(side_effect=[active, httpx.Response(503), active])
+    clock = _FakeClock()
+    with (
+        patch.object(token_verifier_module, "time", clock),
+        patch.object(verifier, "_get_client", return_value=MagicMock(post=post)),
+    ):
+        assert await verifier.verify_token("token") is not None
+        assert await verifier.verify_token("token") is not None
+        post.assert_awaited_once()
+        clock.advance(61)
+        with pytest.raises(IntrospectionUnavailable):
+            await verifier.verify_token("token")
+        assert await verifier.verify_token("token") is not None
+    assert post.await_count == 3
 
 
 @pytest.mark.parametrize("data", [{"active": False}, {"active": True, "aud": "https://other.org"}])
