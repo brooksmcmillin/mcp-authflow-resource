@@ -12,8 +12,6 @@ Add entries under `## [Unreleased]` as PRs merge. At release time the
 
 ### Added
 
-- `IntrospectionTokenVerifier(raise_on_unavailable=True)` raises `IntrospectionUnavailable` when validation is unavailable, allowing callers to distinguish outages from inactive tokens. The default remains `None` on failure.
-
 ### Changed
 
 ### Deprecated
@@ -23,6 +21,21 @@ Add entries under `## [Unreleased]` as PRs merge. At release time the
 ### Fixed
 
 ### Security
+
+## 0.7.1
+
+### Added
+
+- `IntrospectionTokenVerifier(raise_on_unavailable=True)` raises
+  `IntrospectionUnavailable` when the endpoint is rejected, a request fails, or
+  the response is unusable. Callers can distinguish outages from inactive tokens
+  and audience mismatches. The default behavior is unchanged. (#110)
+
+### Fixed
+
+- Client eviction no longer scans the entire retained friction penalty store
+  for expired entries. Penalty lifetimes and restored friction floors are
+  unchanged. (#107)
 
 ## 0.7.0
 
