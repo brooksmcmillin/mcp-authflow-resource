@@ -21,6 +21,7 @@ except PackageNotFoundError:  # pragma: no cover - package not installed (e.g. s
 from mcp_authflow_resource.auth import (
     ClientAuthMethod,
     IntrospectionTokenVerifier,
+    IntrospectionUnavailable,
     is_safe_url,
 )
 from mcp_authflow_resource.friction import (
@@ -40,6 +41,7 @@ __all__ = [
     # Auth
     "ClientAuthMethod",
     "IntrospectionTokenVerifier",
+    "IntrospectionUnavailable",
     "is_safe_url",
     # Friction
     "ControllerConfig",
