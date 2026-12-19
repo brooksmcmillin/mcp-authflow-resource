@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
+from mcp_authflow_resource.auth import IntrospectionUnavailable
 from mcp_authflow_resource.auth import token_verifier as token_verifier_module
 from mcp_authflow_resource.auth.token_verifier import IntrospectionTokenVerifier
 
@@ -237,6 +238,39 @@ class TestPooledHttpClient:
 # ---------------------------------------------------------------------------
 # HTTP response error tests
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        httpx.ReadTimeout("private details"),
+        httpx.ConnectError("unreachable"),
+        httpx.Response(503),
+        httpx.Response(401),
+        httpx.Response(200, content=b"invalid"),
+        httpx.Response(200, json={"active": "false"}),
+    ],
+)
+async def test_unavailable_is_opt_in_and_not_cached(
+    failure: Exception | httpx.Response, caplog: pytest.LogCaptureFixture
+) -> None:
+    verifier = IntrospectionTokenVerifier(
+        INTROSPECTION_URL, SERVER_URL, raise_on_unavailable=True, introspection_cache_ttl=60
+    )
+    post = AsyncMock(side_effect=[failure, httpx.Response(200, json=_ACTIVE_TOKEN_DATA)])
+    with patch.object(verifier, "_get_client", return_value=MagicMock(post=post)):
+        with pytest.raises(IntrospectionUnavailable):
+            await verifier.verify_token("token")
+        assert await verifier.verify_token("token") is not None
+    assert "private details" not in caplog.text
+
+
+@pytest.mark.parametrize("data", [{"active": False}, {"active": True, "aud": "https://other.org"}])
+async def test_definitive_denial_still_returns_none(data: dict[str, object]) -> None:
+    verifier = IntrospectionTokenVerifier(INTROSPECTION_URL, SERVER_URL, raise_on_unavailable=True)
+    post = AsyncMock(return_value=httpx.Response(200, json=data))
+    with patch.object(verifier, "_get_client", return_value=MagicMock(post=post)):
+        assert await verifier.verify_token("token") is None
 
 
 class TestHttpErrors:

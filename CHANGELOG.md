@@ -12,6 +12,8 @@ Add entries under `## [Unreleased]` as PRs merge. At release time the
 
 ### Added
 
+- `IntrospectionTokenVerifier(raise_on_unavailable=True)` raises `IntrospectionUnavailable` when validation is unavailable, allowing callers to distinguish outages from inactive tokens. The default remains `None` on failure.
+
 ### Changed
 
 ### Deprecated

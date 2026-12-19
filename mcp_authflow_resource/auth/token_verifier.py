@@ -28,6 +28,10 @@ ClientAuthMethod = Literal[
 ]
 
 
+class IntrospectionUnavailable(Exception):
+    """The authorization server could not provide a token decision."""
+
+
 class IntrospectionTokenVerifier(TokenVerifier):
     """Token verifier that uses OAuth 2.0 Token Introspection (RFC 7662).
 
@@ -67,7 +71,10 @@ class IntrospectionTokenVerifier(TokenVerifier):
     definitive ``active: false`` response immediately drops any cached entry for
     that token. Only successful results are cached — ``active: false``,
     resource-validation failures, transport errors, and non-200 responses are
-    never cached and fall through to the usual ``None`` (auth-failure) result.
+    never cached. By default verification failures return ``None``. Set
+    ``raise_on_unavailable=True`` to raise ``IntrospectionUnavailable`` for
+    failed requests or unusable responses so the caller can return HTTP 503.
+    Inactive tokens and resource mismatches still return ``None``.
     """
 
     def __init__(
@@ -81,7 +88,9 @@ class IntrospectionTokenVerifier(TokenVerifier):
         client_auth_method: ClientAuthMethod = "client_secret_basic",
         introspection_cache_ttl: float = 0.0,
         introspection_cache_max_size: int = _DEFAULT_CACHE_MAX_SIZE,
+        raise_on_unavailable: bool = False,
     ):
+        self._raise_on_unavailable = raise_on_unavailable
         self._introspection_endpoint = introspection_endpoint
         self.server_url = server_url
         self.validate_resource = validate_resource
@@ -254,10 +263,16 @@ class IntrospectionTokenVerifier(TokenVerifier):
             )
 
             if response.status_code != 200:
+                # An endpoint error (even 401 for client authentication) is
+                # not an RFC 7662 decision about the submitted bearer token.
+                if self._raise_on_unavailable:
+                    raise IntrospectionUnavailable
                 logger.debug("Token introspection returned status %s", response.status_code)
                 return None
 
             data_resp = response.json()
+            if self._raise_on_unavailable and not isinstance(data_resp.get("active"), bool):
+                raise IntrospectionUnavailable
             if not data_resp.get("active", False):
                 logger.debug("Token marked as inactive")
                 # Authoritative negative — reflect revocation immediately.
@@ -285,7 +300,12 @@ class IntrospectionTokenVerifier(TokenVerifier):
             if cache_key is not None:
                 await self._cache_put(cache_key, access_token, access_token.expires_at)
             return access_token
+        except IntrospectionUnavailable:
+            raise
         except Exception as e:
+            if self._raise_on_unavailable:
+                logger.warning("Token introspection failed: %s", type(e).__name__)
+                raise IntrospectionUnavailable from None
             logger.warning("Token introspection failed: %s", e)
             return None
 
