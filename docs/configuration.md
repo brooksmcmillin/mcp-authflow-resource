@@ -1,6 +1,6 @@
 # Configuration
 
-Configuration lives in code: every option is a constructor argument to [`IntrospectionTokenVerifier`][mcp_authflow_resource.IntrospectionTokenVerifier], [`register_oauth_discovery_endpoints`][mcp_authflow_resource.register_oauth_discovery_endpoints], or [`init_friction`][mcp_authflow_resource.init_friction], and the package reads nothing from environment variables.
+Configure token verification, OAuth discovery, and friction control in code via [`IntrospectionTokenVerifier`][mcp_authflow_resource.IntrospectionTokenVerifier], [`register_oauth_discovery_endpoints`][mcp_authflow_resource.register_oauth_discovery_endpoints], and [`init_friction`][mcp_authflow_resource.init_friction]. The package does not read configuration from the environment except for the [verbose logging opt-in](#logging).
 
 ## Token verification
 
@@ -90,7 +90,9 @@ init_friction(FrictionRegistry(
 
 ## Logging
 
-Configure Python's standard `logging` module. No extra config knobs. The logger names this package uses:
+Configure Python's standard `logging` module. The optional `VerboseLoggingMiddleware` raises `RuntimeError` on construction unless `MCP_ENABLE_VERBOSE_LOGGING` is set to `1`. Use it only in controlled debug environments, never in production: it logs request bodies and headers.
+
+The logger names this package uses:
 
 | Logger | Levels | What's there |
 |---|---|---|
